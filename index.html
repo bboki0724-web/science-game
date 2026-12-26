@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>마찰력 컬링</title>
+    <!-- Tailwind CSS 로드 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* 전체 화면 고정 및 텍스트 선택 방지 */
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #0f172a 100%);
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            color: #f8fafc;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.22);
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.4);
+        }
+        .surface-btn {
+            transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+        }
+        .surface-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+        }
+        .surface-btn:disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+        }
+        .surface-btn.active {
+            border-color: #38bdf8;
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 8px 20px rgba(14, 165, 233, 0.25);
+        }
+        .obj-btn {
+            transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+        }
+        .obj-btn.active {
+            background: rgba(56, 189, 248, 0.22);
+            border-color: #38bdf8;
+            color: #f0f9ff;
+        }
+        .obj-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+        .primary-btn {
+            background: linear-gradient(135deg, #38bdf8 0%, #2563eb 100%);
+            box-shadow: 0 6px 18px rgba(37, 99, 235, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+            transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+        }
+        .primary-btn:hover:not(:disabled) {
+            transform: translateY(-2px);
+            filter: brightness(1.08);
+            box-shadow: 0 8px 24px rgba(37, 99, 235, 0.55);
+        }
+        .primary-btn:active:not(:disabled) {
+            transform: translateY(1px);
+        }
+        .primary-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center p-2.5 sm:p-4">
+
+    <div class="relative w-full max-w-4xl h-full max-h-[720px] flex flex-col gap-2.5 sm:gap-3">
+
+        <!-- 상단 헤더: 제목 + 라운드/성공 현황 + 조작법 요약 -->
+        <header class="glass-panel rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div class="flex items-center gap-2.5">
+                <span class="text-2xl" aria-hidden="true">🥌</span>
+                <div>
+                    <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white leading-tight">
+                        마찰력 컬링
+                    </h1>
+                    <p class="text-[11px] sm:text-xs text-slate-300">
+                        같은 출발 속도(<strong class="text-sky-300">v₀</strong>)에서 바닥 마찰력을 바꿔 목표 구역 안에 멈추세요!
+                    </p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3 text-xs sm:text-sm">
+                <div class="px-3 py-1 rounded-xl bg-slate-800/80 border border-slate-700/70">
+                    <span class="text-slate-400 mr-1">라운드</span>
+                    <span id="roundText" class="font-bold text-amber-300 tabular-nums">1</span>
+                </div>
+                <div class="px-3 py-1 rounded-xl bg-slate-800/80 border border-slate-700/70">
+                    <span class="text-slate-400 mr-1">성공</span>
+                    <span id="scoreText" class="font-bold text-emerald-400 tabular-nums">0</span>
+                </div>
+                <div class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-500/10 border border-sky-400/30 text-sky-200 text-xs">
+                    <span>조작:</span>
+                    <kbd class="px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-600 font-mono">1·2·3</kbd>
+                    <span>바닥</span>
+                    <kbd class="px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-600 font-mono">Space</kbd>
+                    <span>발사</span>
+                    <kbd class="px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-600 font-mono">R</kbd>
+                    <span>다시</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- 메인 2D 컬링 트랙 캔버스 -->
+        <main class="relative flex-1 w-full rounded-3xl overflow-hidden border border-slate-700/70 shadow-2xl bg-slate-950">
+            <canvas id="gameCanvas"></canvas>
+
+            <!-- 상단 실시간 과학 정보 배지 -->
+            <div class="pointer-events-none absolute top-3 left-3 right-3 flex items-center justify-between gap-2 text-[11px] sm:text-xs">
+                <div class="px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-700/70 backdrop-blur-sm text-slate-200 flex items-center gap-2">
+                    <span class="inline-block w-2 h-2 rounded-full bg-sky-400"></span>
+                    <span>현재 속도: <strong id="speedDisplay" class="text-sky-300 tabular-nums">0.0</strong> m/s</span>
+                    <span class="text-slate-600">|</span>
+                    <span>이동 거리: <strong id="distDisplay" class="text-amber-300 tabular-nums">0.0</strong> m</span>
+                </div>
+                <div id="surfaceBadge" class="px-3 py-1.5 rounded-xl bg-slate-900/80 border border-slate-700/70 backdrop-blur-sm text-slate-200 font-semibold">
+                    🧊 얼음 (μ = 0.08)
+                </div>
+            </div>
+
+            <!-- 물건 선택 바 (바꿀 부분: 다양한 물건) -->
+            <div class="absolute bottom-3 left-3 right-3 flex items-center justify-center gap-1.5 sm:gap-2 flex-wrap">
+                <button data-object="stone" class="obj-btn active px-2.5 py-1 rounded-xl bg-slate-900/80 border border-slate-700/80 text-[11px] sm:text-xs font-semibold text-slate-300 cursor-pointer backdrop-blur-sm">
+                    🥌 컬링 돌
+                </button>
+                <button data-object="box" class="obj-btn px-2.5 py-1 rounded-xl bg-slate-900/80 border border-slate-700/80 text-[11px] sm:text-xs font-semibold text-slate-300 cursor-pointer backdrop-blur-sm">
+                    📦 나무 상자
+                </button>
+                <button data-object="puck" class="obj-btn px-2.5 py-1 rounded-xl bg-slate-900/80 border border-slate-700/80 text-[11px] sm:text-xs font-semibold text-slate-300 cursor-pointer backdrop-blur-sm">
+                    ⚫ 아이스 퍽
+                </button>
+                <button data-object="tire" class="obj-btn px-2.5 py-1 rounded-xl bg-slate-900/80 border border-slate-700/80 text-[11px] sm:text-xs font-semibold text-slate-300 cursor-pointer backdrop-blur-sm">
+                    🛞 고무 바퀴
+                </button>
+            </div>
+
+            <!-- 결과 오버레이 (성공 / 실패) -->
+            <div id="resultOverlay" class="hidden absolute inset-0 flex items-center justify-center p-4 bg-slate-950/55 backdrop-blur-[2px]">
+                <div class="glass-panel rounded-3xl p-5 sm:p-6 max-w-sm w-full text-center flex flex-col items-center gap-3.5">
+                    <div id="resultIcon" class="w-14 h-14 rounded-2xl flex items-center justify-center text-3xl bg-emerald-500/15 border border-emerald-400/35">
+                        🎯
+                    </div>
+                    <div>
+                        <h2 id="resultTitle" class="text-xl sm:text-2xl font-extrabold text-white mb-1">성공!</h2>
+                        <p id="resultDesc" class="text-xs sm:text-sm text-slate-300 leading-relaxed"></p>
+                    </div>
+                    <div class="w-full rounded-2xl bg-slate-900/75 border border-slate-700/60 px-3.5 py-2.5 text-xs text-left text-slate-300 leading-relaxed">
+                        <div class="font-bold text-sky-300 mb-0.5">과학 원리 (힘의 작용 · 마찰력)</div>
+                        <span id="scienceNote">같은 출발 속도에서 마찰력이 큰 바닥일수록 운동을 방해하는 힘이 커서 더 짧은 거리에 멈춰요.</span>
+                    </div>
+                    <div class="w-full flex gap-2">
+                        <button id="retryBtn" class="flex-1 py-2.5 px-4 rounded-2xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-100 font-bold text-sm cursor-pointer transition">
+                            다시 해보기
+                        </button>
+                        <button id="nextBtn" class="primary-btn flex-1 py-2.5 px-4 rounded-2xl text-white font-bold text-sm cursor-pointer">
+                            다음 목표
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 처음 시작 안내 오버레이 -->
+            <div id="startOverlay" class="absolute inset-0 flex items-center justify-center p-4 bg-slate-950/60 backdrop-blur-[3px]">
+                <div class="glass-panel rounded-3xl p-6 max-w-sm w-full text-center flex flex-col items-center gap-4">
+                    <div class="w-16 h-16 rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center text-4xl">
+                        🥌
+                    </div>
+                    <div>
+                        <h2 class="text-2xl font-extrabold text-white mb-1.5">마찰력 컬링</h2>
+                        <p class="text-sm text-slate-300 leading-relaxed">
+                            돌의 <strong class="text-sky-300">출발 속도는 항상 똑같습니다.</strong><br>
+                            아래에서 바닥 재질을 골라 돌을<br>
+                            <strong class="text-amber-300">목표 구역 안</strong>에 정확히 멈춰 보세요!
+                        </p>
+                    </div>
+                    <div class="w-full rounded-2xl bg-slate-900/70 border border-slate-700/60 p-3 text-xs text-slate-300 flex flex-col gap-1">
+                        <div><strong>1. 바닥 선택:</strong> 얼음 / 나무 / 카펫 버튼 (또는 키 1·2·3)</div>
+                        <div><strong>2. 발사:</strong> 발사 버튼 (또는 Space 키)</div>
+                        <div><strong>3. 다시 시작:</strong> 다시 시작 버튼 (또는 R 키)</div>
+                    </div>
+                    <button id="startBtn" class="primary-btn w-full py-3 rounded-2xl text-white font-bold text-base cursor-pointer">
+                        게임 시작
+                    </button>
+                </div>
+            </div>
+        </main>
+
+        <!-- 하단 조작 패널: 3가지 바닥 선택 + 발사 + 다시 시작 -->
+        <footer class="glass-panel rounded-2xl p-2.5 sm:p-3 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 shrink-0">
+            <!-- 바닥 선택 버튼 3종 -->
+            <div class="grid grid-cols-3 gap-2 flex-1">
+                <button data-surface="ice" class="surface-btn active rounded-xl p-2 border border-slate-700 bg-sky-950/60 text-left cursor-pointer flex items-center gap-2">
+                    <span class="text-lg sm:text-xl">🧊</span>
+                    <div class="min-w-0">
+                        <div class="text-xs sm:text-sm font-bold text-sky-200 truncate">1. 얼음</div>
+                        <div class="text-[10px] text-slate-400 truncate">마찰력 작음 (멀리)</div>
+                    </div>
+                </button>
+                <button data-surface="wood" class="surface-btn rounded-xl p-2 border border-slate-700 bg-amber-950/40 text-left cursor-pointer flex items-center gap-2">
+                    <span class="text-lg sm:text-xl">🪵</span>
+                    <div class="min-w-0">
+                        <div class="text-xs sm:text-sm font-bold text-amber-200 truncate">2. 나무</div>
+                        <div class="text-[10px] text-slate-400 truncate">마찰력 보통 (중간)</div>
+                    </div>
+                </button>
+                <button data-surface="carpet" class="surface-btn rounded-xl p-2 border border-slate-700 bg-rose-950/40 text-left cursor-pointer flex items-center gap-2">
+                    <span class="text-lg sm:text-xl">🧶</span>
+                    <div class="min-w-0">
+                        <div class="text-xs sm:text-sm font-bold text-rose-200 truncate">3. 카펫</div>
+                        <div class="text-[10px] text-slate-400 truncate">마찰력 큼 (짧게)</div>
+                    </div>
+                </button>
+            </div>
+
+            <!-- 발사 / 다시 시작 버튼 -->
+            <div class="flex items-center gap-2 shrink-0">
+                <button id="launchBtn" class="primary-btn flex-1 sm:flex-none px-6 py-2.5 sm:py-3 rounded-xl font-bold text-sm text-white cursor-pointer flex items-center justify-center gap-1.5">
+                    <span>발사</span>
+                    <span class="text-[11px] opacity-80">(Space)</span>
+                </button>
+                <button id="restartBtn" class="px-4 py-2.5 sm:py-3 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-bold text-sm cursor-pointer transition" title="현재 라운드 다시 시작">
+                    다시 시작
+                </button>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        // DOM 요소 참조
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const roundText = document.getElementById('roundText');
+        const scoreText = document.getElementById('scoreText');
+        const speedDisplay = document.getElementById('speedDisplay');
+        const distDisplay = document.getElementById('distDisplay');
+        const surfaceBadge = document.getElementById('surfaceBadge');
+        const surfaceBtns = document.querySelectorAll('.surface-btn');
+        const objBtns = document.querySelectorAll('.obj-btn');
+        const launchBtn = document.getElementById('launchBtn');
+        const restartBtn = document.getElementById('restartBtn');
+        const startOverlay = document.getElementById('startOverlay');
+        const startBtn = document.getElementById('startBtn');
+        const resultOverlay = document.getElementById('resultOverlay');
+        const resultIcon = document.getElementById('resultIcon');
+        const resultTitle = document.getElementById('resultTitle');
+        const resultDesc = document.getElementById('resultDesc');
+        const scienceNote = document.getElementById('scienceNote');
+        const retryBtn = document.getElementById('retryBtn');
+        const nextBtn = document.getElementById('nextBtn');
+
+        // 과학 물리 상수
+        const GRAVITY = 9.8;          // 중력 가속도 (m/s²)
+        const LAUNCH_SPEED = 4.6;     // 고정 출발 속도 (m/s)
+        const TRACK_METERS = 16;      // 트랙 전체 길이 (m)
+
+        // 바닥 재질 정의 (마찰 계수 μ)
+        const SURFACES = {
+            ice: {
+                name: '얼음',
+                emoji: '🧊',
+                mu: 0.08,
+                bgTop: '#0c4a6e',
+                bgBottom: '#075985',
+                stripe: 'rgba(186, 230, 253, 0.14)',
+                accent: '#38bdf8'
+            },
+            wood: {
+                name: '나무',
+                emoji: '🪵',
+                mu: 0.135,
+                bgTop: '#78350f',
+                bgBottom: '#451a03',
+                stripe: 'rgba(253, 230, 138, 0.14)',
+                accent: '#f59e0b'
+            },
+            carpet: {
+                name: '카펫',
+                emoji: '🧶',
+                mu: 0.27,
+                bgTop: '#881337',
+                bgBottom: '#4c0519',
+                stripe: 'rgba(253, 164, 175, 0.18)',
+                accent: '#fb7185'
+            }
+        };
+
+        // 게임 상태 변수
+        const targetSequence = ['wood', 'carpet', 'ice'];
+        let round = 1;
+        let score = 0;
+        let gameStarted = false;
+        let isMoving = false;
+        let hasFinished = false;
+        let currentSurface = 'ice';
+        let currentObject = 'stone';
+        let targetAnswer = 'wood';
+        let targetCenterM = 8.0;
+        let targetHalfWidthM = 1.45;
+        let lastTrails = [];
+        let animationId = null;
+        let lastTime = 0;
+
+        // 캔버스 좌표 및 크기
+        let width = 0;
+        let height = 0;
+        let trackLeft = 0;
+        let trackRight = 0;
+        let trackTop = 0;
+        let trackBottom = 0;
+        let pixelsPerMeter = 40;
+
+        // 컬링 돌(물체) 상태
+        const stone = {
+            posM: 0,
+            velM: 0,
+            rotation: 0
+        };
+
+        /**
+         * 캔버스 크기 및 트랙 좌표 반응형 조정
+         */
+        function resizeCanvas() {
+            const parent = canvas.parentElement;
+            const rect = parent.getBoundingClientRect();
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+            width = rect.width;
+            height = rect.height;
+
+            canvas.width = Math.floor(width * dpr);
+            canvas.height = Math.floor(height * dpr);
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const padX = Math.max(24, width * 0.06);
+            trackLeft = padX;
+            trackRight = width - padX;
+            const trackH = Math.max(120, Math.min(220, height * 0.48));
+            trackTop = (height - trackH) / 2;
+            trackBottom = trackTop + trackH;
+            pixelsPerMeter = (trackRight - trackLeft) / TRACK_METERS;
+
+            draw();
+        }
+
+        /**
+         * 라운드별 목표 구역 설정 (얼음/나무/카펫의 예상 정지 거리 기준)
+         */
+        function setupTargetForRound() {
+            const targetKey = targetSequence[(round - 1) % targetSequence.length];
+            const s = SURFACES[targetKey];
+            targetAnswer = targetKey;
+            // 예상 정지 거리: s = v₀² / (2 * μ * g)
+            targetCenterM = (LAUNCH_SPEED * LAUNCH_SPEED) / (2 * s.mu * GRAVITY);
+            targetHalfWidthM = 1.45;
+            updateHud();
+        }
+
+        /**
+         * 바닥 재질 선택 변경
+         */
+        function selectSurface(surfaceId) {
+            if (isMoving || !SURFACES[surfaceId]) return;
+            currentSurface = surfaceId;
+            const s = SURFACES[surfaceId];
+            surfaceBtns.forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.surface === surfaceId);
+            });
+            surfaceBadge.textContent = `${s.emoji} ${s.name} (μ = ${s.mu})`;
+            draw();
+        }
+
+        /**
+         * 물건 모양 선택 변경
+         */
+        function selectObject(objectId) {
+            if (isMoving) return;
+            currentObject = objectId;
+            objBtns.forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.object === objectId);
+            });
+            draw();
+        }
+
+        /**
+         * 돌 상태 초기화 (다시 시작)
+         */
+        function resetStone(keepTrails = true) {
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+                animationId = null;
+            }
+            isMoving = false;
+            hasFinished = false;
+            stone.posM = 0;
+            stone.velM = 0;
+            stone.rotation = 0;
+
+            if (!keepTrails) lastTrails = [];
+
+            resultOverlay.classList.add('hidden');
+            launchBtn.disabled = false;
+            surfaceBtns.forEach(btn => btn.disabled = false);
+            objBtns.forEach(btn => btn.disabled = false);
+
+            updateHud();
+            draw();
+        }
+
+        /**
+         * 돌 발사 (항상 동일한 출발 속도 LAUNCH_SPEED 적용)
+         */
+        function launchStone() {
+            if (!gameStarted || isMoving) return;
+            if (hasFinished) resetStone(true);
+
+            isMoving = true;
+            hasFinished = false;
+            stone.posM = 0;
+            stone.velM = LAUNCH_SPEED;
+            stone.rotation = 0;
+
+            launchBtn.disabled = true;
+            surfaceBtns.forEach(btn => btn.disabled = true);
+            objBtns.forEach(btn => btn.disabled = true);
+
+            lastTime = performance.now();
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        /**
+         * 상단 수치 표시 갱신
+         */
+        function updateHud() {
+            speedDisplay.textContent = stone.velM.toFixed(1);
+            distDisplay.textContent = stone.posM.toFixed(1);
+            roundText.textContent = round;
+            scoreText.textContent = score;
+        }
+
+        /**
+         * 물리 시뮬레이션 업데이트 (마찰력에 의한 등가속도 감속)
+         */
+        function update(dt) {
+            if (!isMoving) return;
+
+            const s = SURFACES[currentSurface];
+            // 마찰력에 의한 감속도: a = -μ * g
+            const decel = s.mu * GRAVITY;
+            const prevVel = stone.velM;
+
+            stone.velM = Math.max(0, stone.velM - decel * dt);
+            // 사다리꼴 적분으로 위치 갱신
+            stone.posM += ((prevVel + stone.velM) * 0.5) * dt;
+            stone.rotation += stone.velM * dt * 1.4;
+
+            // 트랙 끝 벽에 닿는 경우 안전 처리
+            if (stone.posM >= TRACK_METERS) {
+                stone.posM = TRACK_METERS;
+                stone.velM = 0;
+            }
+
+            updateHud();
+
+            // 정지 판정
+            if (stone.velM <= 0.001) {
+                stone.velM = 0;
+                isMoving = false;
+                hasFinished = true;
+                handleFinish();
+            }
+        }
+
+        /**
+         * 정지 결과 판정 및 과학 피드백 표시
+         */
+        function handleFinish() {
+            const s = SURFACES[currentSurface];
+            const diff = Math.abs(stone.posM - targetCenterM);
+            const isSuccess = diff <= targetHalfWidthM;
+
+            // 비교용 흔적 저장 (최대 3개)
+            lastTrails.push({
+                surfaceId: currentSurface,
+                distM: stone.posM,
+                emoji: s.emoji,
+                color: s.accent
+            });
+            if (lastTrails.length > 3) lastTrails.shift();
+
+            if (isSuccess) {
+                score += 1;
+                resultIcon.textContent = '🎯';
+                resultIcon.className = 'w-14 h-14 rounded-2xl flex items-center justify-center text-3xl bg-emerald-500/15 border border-emerald-400/35';
+                resultTitle.textContent = '목표 구역 안 정지! 성공!';
+                resultDesc.innerHTML = `<strong class="text-sky-300">${s.name}</strong> 바닥에서 <strong class="text-amber-300">${stone.posM.toFixed(1)}m</strong> 이동해 정확히 멈췄어요.`;
+                scienceNote.textContent = `출발 속도는 같았지만, ${s.name} 바닥의 마찰력(μ=${s.mu}) 덕분에 돌이 알맞은 거리에서 멈췄습니다.`;
+                nextBtn.classList.remove('hidden');
+            } else {
+                const tooFar = stone.posM > targetCenterM;
+                resultIcon.textContent = tooFar ? '💨' : '🧱';
+                resultIcon.className = 'w-14 h-14 rounded-2xl flex items-center justify-center text-3xl bg-rose-500/15 border border-rose-400/35';
+                resultTitle.textContent = tooFar ? '목표를 지나쳤어요!' : '목표에 못 미쳤어요!';
+                resultDesc.innerHTML = `<strong class="text-sky-300">${s.name}</strong> 바닥에서 <strong class="text-amber-300">${stone.posM.toFixed(1)}m</strong> 이동했어요.<br>${tooFar ? '마찰력이 <strong>더 큰</strong> 바닥을 골라 보세요.' : '마찰력이 <strong>더 작은</strong> 바닥을 골라 보세요.'}`;
+                scienceNote.textContent = tooFar
+                    ? '마찰력이 작으면 운동을 방해하는 힘이 작아서 같은 출발 속도에서도 더 멀리 미끄러져요.'
+                    : '마찰력이 크면 운동을 방해하는 힘이 커서 같은 출발 속도에서도 더 짧게 이동하고 멈춰요.';
+                nextBtn.classList.add('hidden');
+            }
+
+            updateHud();
+            draw();
+
+            setTimeout(() => {
+                resultOverlay.classList.remove('hidden');
+            }, 350);
+        }
+
+        /**
+         * 캔버스 그리기
+         */
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // 배경 그라데이션
+            const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+            bgGrad.addColorStop(0, '#0f172a');
+            bgGrad.addColorStop(1, '#020617');
+            ctx.fillStyle = bgGrad;
+            ctx.fillRect(0, 0, width, height);
+
+            if (!trackLeft && !trackRight) return;
+
+            const s = SURFACES[currentSurface];
+            const trackW = trackRight - trackLeft;
+            const trackH = trackBottom - trackTop;
+            const centerY = (trackTop + trackBottom) / 2;
+
+            // 1. 트랙 바닥 그리기 (재질별 색상 및 질감 패턴)
+            ctx.save();
+            ctx.beginPath();
+            ctx.roundRect(trackLeft, trackTop, trackW, trackH, 20);
+            ctx.clip();
+
+            const trackGrad = ctx.createLinearGradient(0, trackTop, 0, trackBottom);
+            trackGrad.addColorStop(0, s.bgTop);
+            trackGrad.addColorStop(1, s.bgBottom);
+            ctx.fillStyle = trackGrad;
+            ctx.fillRect(trackLeft, trackTop, trackW, trackH);
+
+            // 재질 질감 표현
+            ctx.fillStyle = s.stripe;
+            ctx.strokeStyle = s.stripe;
+            if (currentSurface === 'ice') {
+                // 얼음 광택 사선
+                for (let x = trackLeft - 40; x < trackRight + 40; x += 65) {
+                    ctx.beginPath();
+                    ctx.moveTo(x, trackBottom);
+                    ctx.lineTo(x + 40, trackTop);
+                    ctx.lineTo(x + 62, trackTop);
+                    ctx.lineTo(x + 22, trackBottom);
+                    ctx.closePath();
+                    ctx.fill();
+                }
+            } else if (currentSurface === 'wood') {
+                // 나무 판자 줄무늬
+                ctx.lineWidth = 2;
+                for (let y = trackTop + 26; y < trackBottom; y += 28) {
+                    ctx.beginPath();
+                    ctx.moveTo(trackLeft, y);
+                    ctx.lineTo(trackRight, y);
+                    ctx.stroke();
+                }
+            } else {
+                // 카펫 거친 점 패턴
+                for (let x = trackLeft + 10; x < trackRight; x += 14) {
+                    for (let y = trackTop + 10; y < trackBottom; y += 14) {
+                        ctx.beginPath();
+                        ctx.arc(x + ((y % 28 === 0) ? 0 : 7), y, 1.8, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+                }
+            }
+
+            // 2. 목표 구역 (Target Zone) 그리기
+            const targetStartX = trackLeft + (targetCenterM - targetHalfWidthM) * pixelsPerMeter;
+            const targetEndX = trackLeft + (targetCenterM + targetHalfWidthM) * pixelsPerMeter;
+            const targetW = targetEndX - targetStartX;
+
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.2)';
+            ctx.fillRect(targetStartX, trackTop, targetW, trackH);
+
+            // 목표 구역 중앙 원(컬링 하우스)
+            const targetCenterX = trackLeft + targetCenterM * pixelsPerMeter;
+            ctx.beginPath();
+            ctx.arc(targetCenterX, centerY, Math.min(targetW * 0.48, trackH * 0.36), 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(targetCenterX, centerY, Math.min(targetW * 0.22, trackH * 0.16), 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(250, 204, 21, 0.45)';
+            ctx.fill();
+
+            // 목표 구역 경계 점선
+            ctx.setLineDash([6, 5]);
+            ctx.strokeStyle = '#fde047';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(targetStartX, trackTop);
+            ctx.lineTo(targetStartX, trackBottom);
+            ctx.moveTo(targetEndX, trackTop);
+            ctx.lineTo(targetEndX, trackBottom);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // 3. 거리 눈금선 (2m 간격)
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+            ctx.lineWidth = 1;
+            ctx.font = '600 11px sans-serif';
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+            ctx.textAlign = 'center';
+            for (let m = 2; m < TRACK_METERS; m += 2) {
+                const x = trackLeft + m * pixelsPerMeter;
+                ctx.beginPath();
+                ctx.moveTo(x, trackBottom - 10);
+                ctx.lineTo(x, trackBottom);
+                ctx.stroke();
+                ctx.fillText(`${m}m`, x, trackBottom - 14);
+            }
+
+            // 4. 이전 시도 정지 위치 흔적 표시 (비교용)
+            for (const trail of lastTrails) {
+                const tx = trackLeft + trail.distM * pixelsPerMeter;
+                ctx.beginPath();
+                ctx.arc(tx, centerY, 8, 0, Math.PI * 2);
+                ctx.fillStyle = trail.color;
+                ctx.globalAlpha = 0.45;
+                ctx.fill();
+                ctx.globalAlpha = 1;
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            }
+
+            // 5. 출발선 표시
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(trackLeft + 2, trackTop);
+            ctx.lineTo(trackLeft + 2, trackBottom);
+            ctx.stroke();
+
+            ctx.restore();
+
+            // 트랙 외곽 테두리
+            ctx.beginPath();
+            ctx.roundRect(trackLeft, trackTop, trackW, trackH, 20);
+            ctx.strokeStyle = 'rgba(148, 163, 184, 0.4)';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // 목표 구역 상단 라벨
+            ctx.font = '700 12px sans-serif';
+            ctx.fillStyle = '#fde047';
+            ctx.textAlign = 'center';
+            ctx.fillText(`목표 구역 (${targetCenterM.toFixed(1)}m)`, targetCenterX, trackTop - 10);
+
+            // 출발선 라벨
+            ctx.fillStyle = '#cbd5e1';
+            ctx.textAlign = 'left';
+            ctx.fillText(`출발선 (v₀ = ${LAUNCH_SPEED.toFixed(1)} m/s)`, trackLeft, trackTop - 10);
+
+            // 6. 컬링 돌 그리기
+            const stoneX = trackLeft + stone.posM * pixelsPerMeter;
+            const stoneRadius = Math.max(16, Math.min(24, trackH * 0.13));
+
+            ctx.save();
+            ctx.translate(stoneX, centerY);
+
+            // 마찰력 방향 화살표 (이동 중일 때만 표시)
+            if (isMoving) {
+                const fLen = 22 + s.mu * 170;
+                ctx.strokeStyle = '#fb7185';
+                ctx.fillStyle = '#fb7185';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(-stoneRadius - 6, 0);
+                ctx.lineTo(-stoneRadius - 6 - fLen, 0);
+                ctx.stroke();
+                // 화살촉
+                ctx.beginPath();
+                ctx.moveTo(-stoneRadius - 6 - fLen, 0);
+                ctx.lineTo(-stoneRadius - fLen + 3, -6);
+                ctx.lineTo(-stoneRadius - fLen + 3, 6);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.font = '700 11px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('마찰력', -stoneRadius - 6 - fLen / 2, -10);
+            } else if (!hasFinished) {
+                // 출발 전 고정 출발 속도 화살표 표시
+                const vLen = 48;
+                ctx.strokeStyle = '#38bdf8';
+                ctx.fillStyle = '#38bdf8';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.moveTo(stoneRadius + 6, 0);
+                ctx.lineTo(stoneRadius + 6 + vLen, 0);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(stoneRadius + 6 + vLen, 0);
+                ctx.lineTo(stoneRadius + vLen - 3, -6);
+                ctx.lineTo(stoneRadius + vLen - 3, 6);
+                ctx.closePath();
+                ctx.fill();
+
+                ctx.font = '700 11px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(`v₀=${LAUNCH_SPEED.toFixed(1)}`, stoneRadius + 6 + vLen / 2, -10);
+            }
+
+            // 그림자
+            ctx.beginPath();
+            ctx.arc(3, 5, stoneRadius, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+            ctx.fill();
+
+            // 선택한 물건에 따라 다르게 그리기
+            if (currentObject === 'box') {
+                const size = stoneRadius * 1.65;
+                ctx.fillStyle = '#d97706';
+                ctx.strokeStyle = '#fef3c7';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.roundRect(-size / 2, -size / 2, size, size, 6);
+                ctx.fill();
+                ctx.stroke();
+
+                // 상자 테이프 십자 무늬
+                ctx.strokeStyle = '#92400e';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-size / 2 + 4, -size / 2 + 4);
+                ctx.lineTo(size / 2 - 4, size / 2 - 4);
+                ctx.moveTo(size / 2 - 4, -size / 2 + 4);
+                ctx.lineTo(-size / 2 + 4, size / 2 - 4);
+                ctx.stroke();
+            } else if (currentObject === 'puck') {
+                ctx.rotate(stone.rotation);
+                ctx.beginPath();
+                ctx.arc(0, 0, stoneRadius * 0.9, 0, Math.PI * 2);
+                ctx.fillStyle = '#1e293b';
+                ctx.fill();
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#38bdf8';
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.arc(0, 0, stoneRadius * 0.45, 0, Math.PI * 2);
+                ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+            } else if (currentObject === 'tire') {
+                ctx.rotate(stone.rotation);
+                ctx.beginPath();
+                ctx.arc(0, 0, stoneRadius, 0, Math.PI * 2);
+                ctx.fillStyle = '#0f172a';
+                ctx.fill();
+                ctx.lineWidth = 5;
+                ctx.strokeStyle = '#475569';
+                ctx.stroke();
+
+                // 휠 스포크
+                ctx.beginPath();
+                ctx.arc(0, 0, stoneRadius * 0.48, 0, Math.PI * 2);
+                ctx.fillStyle = '#cbd5e1';
+                ctx.fill();
+                ctx.strokeStyle = '#334155';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-stoneRadius * 0.48, 0);
+                ctx.lineTo(stoneRadius * 0.48, 0);
+                ctx.moveTo(0, -stoneRadius * 0.48);
+                ctx.lineTo(0, stoneRadius * 0.48);
+                ctx.stroke();
+            } else {
+                // 기본: 회전하는 컬링 돌 본체
+                ctx.rotate(stone.rotation);
+                ctx.beginPath();
+                ctx.arc(0, 0, stoneRadius, 0, Math.PI * 2);
+                ctx.fillStyle = '#94a3b8';
+                ctx.fill();
+                ctx.lineWidth = 3;
+                ctx.strokeStyle = '#e2e8f0';
+                ctx.stroke();
+
+                // 돌 손잡이(빨간 원 + 막대)
+                ctx.beginPath();
+                ctx.arc(0, 0, stoneRadius * 0.56, 0, Math.PI * 2);
+                ctx.fillStyle = '#ef4444';
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.roundRect(-stoneRadius * 0.16, -stoneRadius * 0.42, stoneRadius * 0.32, stoneRadius * 0.84, 4);
+                ctx.fillStyle = '#fef2f2';
+                ctx.fill();
+            }
+
+            ctx.restore();
+        }
+
+        /**
+         * 메인 애니메이션 루프
+         */
+        function gameLoop(now) {
+            const dt = Math.min(0.05, (now - lastTime) / 1000);
+            lastTime = now;
+
+            update(dt);
+            draw();
+
+            if (isMoving) {
+                animationId = requestAnimationFrame(gameLoop);
+            }
+        }
+
+        // 이벤트 바인딩
+        surfaceBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                selectSurface(btn.dataset.surface);
+            });
+        });
+
+        objBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                selectObject(btn.dataset.object);
+            });
+        });
+
+        startBtn.addEventListener('click', () => {
+            gameStarted = true;
+            startOverlay.classList.add('hidden');
+            setupTargetForRound();
+            resetStone(false);
+        });
+
+        launchBtn.addEventListener('click', launchStone);
+        restartBtn.addEventListener('click', () => resetStone(true));
+        retryBtn.addEventListener('click', () => resetStone(true));
+
+        nextBtn.addEventListener('click', () => {
+            round += 1;
+            setupTargetForRound();
+            resetStone(false);
+        });
+
+        // 키보드 조작 지원
+        window.addEventListener('keydown', (e) => {
+            if (!gameStarted) {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    startBtn.click();
+                }
+                return;
+            }
+
+            if (e.key === '1') selectSurface('ice');
+            else if (e.key === '2') selectSurface('wood');
+            else if (e.key === '3') selectSurface('carpet');
+            else if (e.key === ' ') {
+                e.preventDefault();
+                if (!resultOverlay.classList.contains('hidden')) {
+                    if (!nextBtn.classList.contains('hidden')) nextBtn.click();
+                    else retryBtn.click();
+                } else {
+                    launchStone();
+                }
+            } else if (e.key === 'r' || e.key === 'R') {
+                resetStone(true);
+            }
+        });
+
+        // 리사이즈 및 초기 로드
+        window.addEventListener('resize', resizeCanvas);
+        window.addEventListener('load', () => {
+            setupTargetForRound();
+            selectSurface('ice');
+            resizeCanvas();
+        });
+    </script>
+</body>
+</html>
